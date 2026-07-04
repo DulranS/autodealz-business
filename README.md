@@ -19,7 +19,8 @@ fetch_listings
 dedup_filter ──────[no new listings]──────► END
       │
       ▼ (new listings only)
-score_deals  (Claude evaluates each listing: fair value, ROI score, red flags)
+score_deals  (retrieve similar past deals → Claude evaluates: fair value,
+              ROI score, red flags, grounded in real comps)
       │
       ▼
 route_deals ───[nothing clears ROI threshold]───► END
@@ -45,6 +46,58 @@ the orchestration into code, so the reasoning and routing are inspectable,
 testable, and version-controlled — not hidden inside a visual automation
 builder.
 
+## RAG — grounding estimates in real comps
+
+Without retrieval, the scorer estimates market value purely from Claude's
+general knowledge of the Sri Lankan used-car market — generic, not grounded
+in your actual deal history. `src/rag.py` embeds each new listing locally
+(`sentence-transformers`, free, no API cost) and retrieves the top-k most
+similar past deals from `historical_deals` in Supabase (pgvector cosine
+similarity), which get injected into the scoring prompt as concrete
+comparables.
+
+Retrieval degrades gracefully — if `historical_deals` is empty or Supabase
+is unreachable, scoring falls back to Claude's general knowledge rather than
+failing the whole pipeline. Seed real closed deals over time via
+`seed_historical_deal()` in the same module; retrieval quality improves as
+the comp set grows.
+
+## Eval — measuring accuracy, not just uptime
+
+`src/eval.py` runs the scorer against a small labeled dataset
+(`tests/eval_dataset.json`) and reports what actually matters for an LLM
+pipeline, which error logging alone doesn't catch:
+
+- **Verdict accuracy** — did strong_buy/watch/pass match the expected label
+- **ROI bound compliance** — did the numeric score land in the expected range
+- **Red-flag recall** — were the flags a human would expect actually surfaced
+- **Latency** (p50/max) — so a slower model swap is visible before it ships
+
+```bash
+python -m src.eval
+```
+
+Exits non-zero if accuracy drops below 0.8 — usable as a CI gate so a prompt
+or model change that quietly degrades quality gets caught before it reaches
+production, not after.
+
+## MCP server
+
+`src/mcp_server.py` exposes the pipeline's capabilities as MCP tools, so any
+MCP-compatible client can call into deal-scoring directly without knowing
+anything about LangGraph or Supabase underneath:
+
+- `score_listing` — score a single listing on demand
+- `find_similar_deals` — retrieve comps for a given description
+- `check_duplicate` — check which listing ids have already been scored
+
+```bash
+python -m src.mcp_server
+```
+
+Point an MCP client (e.g. Claude Desktop's config) at this server to call
+these tools directly from a chat interface.
+
 ## Cost & performance
 
 - **Dedup lookup is scoped, not a full-table scan.** `get_seen_ids()` queries
@@ -64,11 +117,19 @@ builder.
   retrying a prompt that will keep failing the same way.
 - **Batch upserts, not per-row writes.** `mark_many_seen()` writes a run's
   entire results to Supabase in one round trip.
+- **Local embeddings, not a paid embeddings API.** RAG retrieval uses
+  `sentence-transformers` running on-device — no per-call cost or extra
+  API dependency for the comp-lookup step.
+- **Retrieval degrades gracefully.** If Supabase or `historical_deals` is
+  unavailable, scoring proceeds without comps rather than failing the run —
+  RAG is an enhancement to accuracy, not a hard dependency for uptime.
 
 ## Running it
 
 1. Create a free project at [supabase.com](https://supabase.com)
-2. Run `supabase_schema.sql` in the Supabase SQL editor to create the dedup table
+2. Run `supabase_schema.sql` in the Supabase SQL editor — creates the
+   `seen_listings` dedup table, the `historical_deals` table with pgvector,
+   and the `match_historical_deals` similarity search function
 3. Install and configure:
 
 ```bash
@@ -100,8 +161,9 @@ python tests/test_graph_logic.py
 
 - **LangGraph** — state graph orchestration, conditional edges
 - **Claude (Anthropic API)** — structured deal evaluation
-- **Supabase (Postgres)** — dedup store, checked before every LLM call to
-  avoid re-scoring (and re-billing) listings already seen
+- **Supabase (Postgres + pgvector)** — dedup store, and RAG comp storage/retrieval
+- **sentence-transformers** — local embeddings for RAG (no per-call API cost)
+- **MCP** — exposes scoring/retrieval/dedup as tools for other clients
 - **Discord webhooks** — deal delivery
 
 ## Project structure
@@ -111,10 +173,14 @@ src/
   state.py       # typed state schema (Listing, DealEvaluation, AgentState)
   scraper.py      # listing source (sample data + live-scraper seam)
   dedup_store.py  # Supabase dedup layer
-  scorer.py       # Claude-based deal evaluation
+  rag.py          # embedding + historical-deal retrieval (pgvector)
+  scorer.py       # Claude-based deal evaluation, RAG-grounded
+  eval.py         # accuracy/latency evaluation harness
+  mcp_server.py   # MCP tools: score_listing, find_similar_deals, check_duplicate
   dispatcher.py   # Discord webhook delivery
   graph.py        # graph wiring — nodes, conditional edges, entry point
 tests/
   test_graph_logic.py
+  eval_dataset.json     # labeled cases used by src/eval.py
 supabase_schema.sql  # run once in your Supabase project before first use
 ```

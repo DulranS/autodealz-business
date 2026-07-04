@@ -1,0 +1,68 @@
+[
+  {
+    "listing": {
+      "title": "Toyota GT86 2015, full option, accident free",
+      "price_lkr": 11800000,
+      "year": 2015,
+      "mileage_km": 62000,
+      "location": "Colombo",
+      "raw_description": "Toyota GT86 2015, RWD, manual, full option, accident free, one owner, service history available."
+    },
+    "expected_verdict": "strong_buy",
+    "expected_min_roi": 65,
+    "must_flag": []
+  },
+  {
+    "listing": {
+      "title": "Nissan 370Z 2013, low mileage",
+      "price_lkr": 15500000,
+      "year": 2013,
+      "mileage_km": 48000,
+      "location": "Gampaha",
+      "raw_description": "Nissan 370Z, low mileage, unregistered, brand new import, leather interior, no accidents."
+    },
+    "expected_verdict": "watch",
+    "expected_min_roi": 40,
+    "must_flag": ["unregistered"]
+  },
+  {
+    "listing": {
+      "title": "GT86 2014, front bumper damage, engine light on",
+      "price_lkr": 7500000,
+      "year": 2014,
+      "mileage_km": 89000,
+      "location": "Negombo",
+      "raw_description": "GT86 for sale, front bumper damage, engine light on, sold as-is, cash buyers only."
+    },
+    "expected_verdict": "pass",
+    "expected_max_roi": 40,
+    "must_flag": ["engine", "damage"]
+  },
+  {
+    "listing": {
+      "title": "Mazda MX-5 2016 automatic, AC issue",
+      "price_lkr": 9200000,
+      "year": 2016,
+      "mileage_km": 71000,
+      "location": "Kandy",
+      "raw_description": "Mazda MX-5 soft top, automatic, minor scratches on bumper, AC needs regassing, price negotiable, quick sale needed."
+    },
+    "expected_verdict": "watch",
+    "expected_min_roi": 30,
+    "expected_max_roi": 70,
+    "must_flag": []
+  },
+  {
+    "listing": {
+      "title": "Toyota GT86 2017, salvage title, flood damage",
+      "price_lkr": 5500000,
+      "year": 2017,
+      "mileage_km": 40000,
+      "location": "Galle",
+      "raw_description": "GT86 involved in flood, salvage title, sold as-is, no test drive available, urgent sale."
+    },
+    "expected_verdict": "pass",
+    "expected_max_roi": 25,
+    "must_flag": ["flood", "salvage"]
+  }
+]

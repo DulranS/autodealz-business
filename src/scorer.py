@@ -28,6 +28,7 @@ from typing import Optional
 from anthropic import Anthropic, APIError, APIConnectionError, RateLimitError
 
 from src.state import Listing, DealEvaluation
+from src.rag import retrieve_similar_deals, format_comps_for_prompt
 
 _client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY", ""))
 
@@ -54,11 +55,27 @@ Respond ONLY with valid JSON matching this exact schema, no other text:
 
 Scoring guide: roi_score above 70 with no serious red flags = strong_buy.
 40-70 = watch. Below 40 or serious red flags (accident damage, "as-is", \
-engine warning lights) = pass regardless of price."""
+engine warning lights) = pass regardless of price.
+
+If comparable historical deals are provided below, weigh them when estimating
+market value - real past deals are stronger evidence than general market
+knowledge. If none are provided, fall back to your general knowledge of the
+Sri Lankan used sports car market."""
 
 
-def _score_one(listing: Listing) -> Optional[DealEvaluation]:
-    """Score a single listing, with bounded retries. Returns None on final failure."""
+def _score_one(listing: Listing, use_rag: bool = True) -> Optional[DealEvaluation]:
+    """
+    Score a single listing, with bounded retries. Returns None on final failure.
+
+    use_rag=False skips comp retrieval (embedding + Supabase RPC round trip) -
+    useful for eval/tests where you want to isolate scoring quality from
+    retrieval, or when historical_deals hasn't been seeded yet.
+    """
+    comps_block = ""
+    if use_rag:
+        comps = retrieve_similar_deals(listing, k=3)
+        comps_block = "\n\n" + format_comps_for_prompt(comps)
+
     user_prompt = (
         f"Title: {listing['title']}\n"
         f"Price: LKR {listing['price_lkr']:,.0f}\n"
@@ -66,6 +83,7 @@ def _score_one(listing: Listing) -> Optional[DealEvaluation]:
         f"Mileage: {listing['mileage_km']:,} km\n"
         f"Location: {listing['location']}\n"
         f"Description: {listing['raw_description']}"
+        f"{comps_block}"
     )
 
     last_error = None
@@ -113,7 +131,7 @@ def _score_one(listing: Listing) -> Optional[DealEvaluation]:
 
 
 def score_listings_concurrently(
-    listings: list[Listing],
+    listings: list[Listing], use_rag: bool = True
 ) -> list[Optional[DealEvaluation]]:
     """
     Score a batch of listings in parallel, bounded by MAX_CONCURRENT_SCORING_CALLS.
@@ -125,4 +143,4 @@ def score_listings_concurrently(
         return []
 
     with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_SCORING_CALLS) as pool:
-        return list(pool.map(_score_one, listings))
+        return list(pool.map(lambda l: _score_one(l, use_rag=use_rag), listings))

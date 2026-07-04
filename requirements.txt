@@ -1,0 +1,5 @@
+langgraph==1.2.7
+anthropic==0.116.0
+supabase==2.31.0
+requests==2.32.3
+python-dotenv==1.0.1
